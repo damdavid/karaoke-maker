@@ -1,0 +1,32 @@
+[project]
+name = "karaoke-maker"
+version = "0.1.0"
+description = "Turn an MP3 and its lyrics into a karaoke MP4: lead vocal removed, backing vocals kept, words highlighted in time"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "audio-separator[cpu]>=0.30",
+    "numpy>=2,<2.4",
+    "pillow>=11",
+    "soundfile>=0.13",
+    "stable-ts>=2.19.1",
+]
+
+[project.scripts]
+karaoke-maker = "karaoke_maker.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
