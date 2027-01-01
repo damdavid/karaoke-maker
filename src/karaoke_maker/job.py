@@ -46,7 +46,7 @@ def main(kind: str, out: Path, song: dict) -> None:
             tell(set=names)
     else:
         audio = out / song["audio"]  # an absolute path stays as it is
-    say("Separating lead vocal, backing vocals and instruments" if kind == "prepare" else "Reading the separated tracks")
+    say("Separating lead vocal, backing vocals and instruments" if kind == "prepare" else "Getting the separated tracks ready")
     stems = separation.get_stems(audio, out / "stems", song["model"])
     if kind != "render":
         write_preview(stems, out)

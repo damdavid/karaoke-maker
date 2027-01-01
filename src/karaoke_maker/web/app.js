@@ -25,35 +25,47 @@ const attempt = (fn) => async (...args) => {
 };
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
+addEventListener("error", (event) => complain(event.error || event.message));
+addEventListener("unhandledrejection", (event) => complain(event.reason));
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
 // ---------- live mix: the separated tracks play together, each with its own volume
 const player = {
-  context: null, buffers: null, gains: {}, sources: [], from: 0, began: 0, playing: false, duration: 0, loading: 0, gapsFor: null,
+  context: null, buffers: null, gains: {}, sources: [], from: 0, began: 0, playing: false, duration: 0, loading: 0, starting: 0, scale: 1,
 
   async load(name, scale) {
     const ticket = ++this.loading;
     this.stop();
     this.buffers = null;
     this.from = 0;
-    this.context ??= new AudioContext({ sampleRate: 44100 });
+    // Only decodes; the sound itself is opened by a click (see wake).
+    const decoder = new OfflineAudioContext(2, 1, 44100);
     const [band, backing, lead] = await Promise.all(["band", "backing", "lead"].map(async (part) => {
       const reply = await fetch("/api/" + at(name, "/sound/" + part));
       if (!reply.ok) throw new Error("The sound could not be loaded");
-      return this.context.decodeAudioData(await reply.arrayBuffer());
+      return decoder.decodeAudioData(await reply.arrayBuffer());
     }));
     if (ticket !== this.loading) return false;
-    this.buffers = { band, backing, lead, guide: this.context.createBuffer(2, lead.length, lead.sampleRate) };
+    this.buffers = { band, backing, lead, guide: new AudioBuffer({ numberOfChannels: 2, length: lead.length, sampleRate: lead.sampleRate }) };
     this.duration = band.duration;
-    for (const part of Object.keys(this.buffers)) {
-      this.gains[part] ??= new GainNode(this.context);
-      this.gains[part].connect(this.context.destination);
-    }
     this.scale = scale;
     this.setVolumes();
     await this.findGaps(name);
     return ticket === this.loading;
   },
+  /** Opens the sound. Browsers keep it silent unless this happens during a click or key press. */
+  wake() {
+    if (this.context) return;
+    this.context = new AudioContext();
+    this.gains = {};
+    for (const part of ["band", "backing", "lead", "guide"]) {
+      this.gains[part] = new GainNode(this.context, { gain: 0 });
+      this.gains[part].connect(this.context.destination);
+    }
+    this.setVolumes();
+  },
   setVolumes() {
-    if (!this.buffers) return;
+    if (!this.context) return;
     const { backing, lead, guide } = volumes();
     const wanted = { band: 1, backing, lead, guide: Math.max(0, guide - lead) };
     for (const [part, v] of Object.entries(wanted)) this.gains[part].gain.setTargetAtTime(v / this.scale, this.context.currentTime, 0.02);
@@ -64,7 +76,7 @@ const player = {
     const gaps = await api(at(name, "/gaps?backing=" + backing));
     if (!this.buffers || !song || song.name !== name || backing !== volumes().backing) return;
     const { lead } = this.buffers;
-    const guide = this.context.createBuffer(2, lead.length, lead.sampleRate);
+    const guide = new AudioBuffer({ numberOfChannels: 2, length: lead.length, sampleRate: lead.sampleRate });
     const hop = lead.sampleRate / SCALE_HOP;
     for (let c = 0; c < 2; c++) {
       const from = lead.getChannelData(c), to = guide.getChannelData(c);
@@ -78,27 +90,47 @@ const player = {
     if (this.playing) this.play(this.now());
   },
   now() {
-    if (!this.playing) return this.from;
+    if (!this.playing || !this.context) return this.from;
     return Math.min(this.duration, this.from + Math.max(0, this.context.currentTime - this.began));
   },
   play(t = this.now()) {
+    return this.begin(t).catch((error) => { this.stop(); complain(error); });
+  },
+  async begin(t) {
     if (!this.buffers) return;
     this.stop();
-    this.context.resume();
-    $("video").pause();
+    const ticket = this.starting;
     this.from = t >= this.duration - 0.05 ? 0 : Math.max(0, t);
-    this.began = this.context.currentTime + 0.03;
+    $("video").pause();
+    this.wake();
+    const { context } = this;
+    if (context.state !== "running") {
+      $("play").textContent = "Starting…";
+      await Promise.race([context.resume(), pause(3000)]);
+      if (ticket !== this.starting) return; // paused, or started elsewhere, in the meantime
+      if (context.state !== "running") this.giveUp();
+    }
+    this.began = context.currentTime + 0.03;
     this.sources = Object.entries(this.buffers).map(([part, buffer]) => {
-      const source = new AudioBufferSourceNode(this.context, { buffer });
+      const source = new AudioBufferSourceNode(context, { buffer });
       source.connect(this.gains[part]);
       source.start(this.began, this.from);
       return source;
     });
     this.playing = true;
     $("play").textContent = "Pause";
+    // A device that is not really playing leaves the clock standing still.
+    await pause(1500);
+    if (ticket === this.starting && context.currentTime < this.began) this.giveUp();
+  },
+  giveUp() {
+    this.context.close().catch(() => {});
+    this.context = null; // the next click starts afresh
+    throw new Error("The browser did not start the sound. Press Play again; if that fails, check that this site is allowed to play sound and that your sound output works.");
   },
   stop() {
     this.from = this.now();
+    this.starting++;
     for (const source of this.sources) source.stop();
     this.sources = [];
     this.playing = false;
@@ -296,7 +328,7 @@ const open = attempt(async (name) => {
   $("play").disabled = true;
   $("play").textContent = "Loading…";
   if (!next.ready) return;
-  if (!next.preview) { // made on the command line: the tracks to listen to are missing, and quick to make
+  if (!next.preview) { // made on the command line or by an older version: the tracks to listen to are missing or out of date
     if (!job?.running) await start("preview");
     return;
   }
@@ -404,7 +436,11 @@ $("retime").onclick = attempt(async () => {
   await start("prepare");
 });
 $("cancel").onclick = attempt(() => api("cancel", { method: "POST" }));
-$("play").onclick = () => (player.playing ? player.stop() : player.play());
+$("play").onclick = () => {
+  complain(null);
+  if (player.playing) player.stop();
+  else player.play();
+};
 $("seek").oninput = () => player.seek(Number($("seek").value));
 $("wave").onclick = (event) => {
   const box = $("wave").getBoundingClientRect();

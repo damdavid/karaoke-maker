@@ -6,7 +6,7 @@ Turn a song and its lyrics into a karaoke video. The lead vocal is removed, the 
 karaoke-maker song.mp3 lyrics.txt --title "My Song" --artist "Me"
 ```
 
-1. **Separate**: a karaoke model takes the *lead* vocal out of the mix, then Demucs splits the rest into backing vocals, drums, bass and other.
+1. **Separate**: a karaoke model takes the *lead* vocal out of the mix, Demucs splits the rest into backing vocals, drums, bass and other, and the karaoke model then sorts the voices once more without the band in the way.
 2. **Time the lyrics**: Whisper (through stable-ts) finds when each word of your lyrics is sung.
 3. **Draw**: a scrolling lyric video is made over the song without its lead vocal.
 
@@ -90,7 +90,7 @@ This needs [Deno](https://deno.com) (`brew install deno`) or Node 22+. [YouTube'
 
 ## How well does it work?
 
-Telling a lead singer from backing singers is hard, and no model always gets it right. It works best when one voice clearly leads. Where the lead is doubled or stacked in harmony, as in many choruses, some of it can stay behind, or some backing can go with it. Try `--model mel`, and if voices still get in the way, `--backing 0` gives a clean instrumental.
+Telling a lead singer from backing singers is hard, and no model always gets it right. It works best when one voice clearly leads. Where the lead is doubled or stacked in harmony, as in many choruses, some of it can stay behind, or some backing can go with it. Where no lead is found but strong voices sing in the middle of the stereo picture, they are taken to be the lead and removed. Try `--model mel`, and if voices still get in the way, `--backing 0` gives a clean instrumental.
 
 ## Development
 

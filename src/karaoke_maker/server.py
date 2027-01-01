@@ -170,7 +170,7 @@ class Library:
             **{k: v for k, v in song.items() if k not in ("audio", "made")},
             "name": name,
             "ready": ready,
-            "preview": ready and all((d / "preview" / f"{p}.wav").exists() for p in PREVIEW),
+            "preview": ready and separation.up_to_date(d / "stems") and all((d / "preview" / f"{p}.wav").exists() for p in PREVIEW),
             "previewScale": PREVIEW_SCALE,
             "lines": [[{"start": w.start, "end": w.end, "text": w.text} for w in line.words] for line in lines],
             "video": video.stat().st_mtime_ns if video.exists() else None,

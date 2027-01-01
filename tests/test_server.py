@@ -46,7 +46,7 @@ def ready(web):
     (web.root / "tune.mp3").write_bytes(b"sound")
     d = web.root / "tune-karaoke"
     (d / "stems").mkdir(parents=True)
-    (d / "stems" / "stems.json").write_text("{}")
+    (d / "stems" / "stems.json").write_text(json.dumps({"recipe": separation.RECIPE}))
     (d / "lyrics.lrc").write_text("[00:01.00]<00:01.00>One <00:01.50>two <00:02.00>\n[00:03.00]<00:03.00>Three <00:04.00>\n")
     rng = np.random.default_rng(0)
     stems = {name: rng.normal(0, 0.05, (separation.RATE * 2, 2)).astype(np.float32) for name in separation.STEMS}
@@ -86,6 +86,12 @@ def test_a_command_line_song_is_listed_with_its_timing(ready):
     assert song["ready"] and song["preview"] and not song["stale"]
     assert song["lyrics"] == "One two\nThree"
     assert [w["text"] for w in song["lines"][0]] == ["One", "two"]
+
+
+def test_tracks_from_an_older_version_are_made_again(ready):
+    (ready.root / "tune-karaoke" / "stems" / "stems.json").write_text("{}")
+    _, song = ready("GET", "/api/songs/tune-karaoke")
+    assert song["ready"] and not song["preview"]
 
 
 def test_files_are_limited_to_the_songs_own(ready):
