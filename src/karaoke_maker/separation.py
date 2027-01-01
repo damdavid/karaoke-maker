@@ -29,6 +29,8 @@ SAFE_PEAK = 0.89
 # How many overlapping windows cover each moment of the song. The model's own 4 takes twice as long and changes the lead stem
 # by about 7%, less than the model is off by anyway.
 OVERLAP = 2
+# The band has stopped when it is this far below its usual level.
+GAP_DB = 12
 CACHE = Path(os.environ.get("KARAOKE_MAKER_CACHE", Path.home() / ".cache" / "karaoke-maker"))
 
 
@@ -85,8 +87,38 @@ def get_stems(audio: Path, folder: Path, model: str) -> dict[str, np.ndarray]:
     return stems
 
 
-def karaoke_mix(stems: dict[str, np.ndarray], backing: float = 1.0, lead: float = 0.0) -> np.ndarray:
-    """The song without its lead; `backing` and `lead` are volumes (0 = silent, 1 = as recorded)."""
-    out = stems["drums"] + stems["bass"] + stems["other"] + backing * stems["backing_vocals"] + lead * stems["lead_vocals"]
+def gap_guide(accompaniment: np.ndarray, lead: np.ndarray) -> np.ndarray:
+    """Where the band stops and leaves the lead singer alone: 1 in those gaps, 0 elsewhere, with soft edges; one value per frame."""
+    hop = RATE // 50
+    count = len(lead) // hop
+    if count < 2:
+        return np.zeros(len(lead), np.float32)
+
+    def level(x: np.ndarray) -> np.ndarray:
+        power = (x[: count * hop] ** 2).reshape(count, -1).mean(axis=1)
+        window = min(count, 15)  # 0.3 s, so the space between two drum hits is not a gap
+        return 10 * np.log10(np.convolve(power, np.ones(window) / window, "same")[:count] + 1e-10)
+
+    band, voice = level(accompaniment), level(lead)
+    usual = np.percentile(band, 75)
+    gap = (band < usual - GAP_DB) & (voice > usual - 20) & (voice > band)
+    # Breaths inside a gap do not end it, and a moment's dip does not start one.
+    for value, shortest in ((False, 20), (True, 15)):
+        edges = [0, *(np.flatnonzero(np.diff(gap)) + 1), count]
+        for a, b in zip(edges, edges[1:]):
+            if gap[a] == value and b - a < shortest and a > 0 and b < count:
+                gap[a:b] = not value
+    fade = np.hanning(9)[1:-1]
+    soft = np.convolve(gap.astype(np.float32), fade / fade.sum(), "same")[:count]
+    return np.interp(np.arange(len(lead)), np.arange(count) * hop + hop / 2, soft).astype(np.float32)
+
+
+def karaoke_mix(stems: dict[str, np.ndarray], backing: float = 1.0, lead: float = 0.0, guide: float = 0.0) -> np.ndarray:
+    """The song without its lead. Volumes go from 0 (silent) to 1 (as recorded); `guide` is the lead's volume where the band stops."""
+    band = stems["drums"] + stems["bass"] + stems["other"] + backing * stems["backing_vocals"]
+    volume = lead
+    if guide > lead:
+        volume = lead + (guide - lead) * gap_guide(band, stems["lead_vocals"])[:, None]
+    out = band + volume * stems["lead_vocals"]
     peak = float(np.abs(out).max()) if len(out) else 0.0
     return out * (0.99 / peak) if peak > 0.99 else out

@@ -12,6 +12,7 @@ dependencies = [
     "pillow>=11",
     "soundfile>=0.13",
     "stable-ts>=2.19.1",
+    "yt-dlp[default]>=2026.1.1",
 ]
 
 [project.scripts]

@@ -10,6 +10,7 @@ dist/
 *.wav
 *.flac
 *.m4a
+*.webm
 *.mp4
 *.lrc
 *-karaoke/

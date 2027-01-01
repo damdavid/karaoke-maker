@@ -7,7 +7,7 @@ from pathlib import Path
 import soundfile as sf
 
 from karaoke_maker import lyrics as lyr
-from karaoke_maker import separation
+from karaoke_maker import separation, youtube
 from karaoke_maker.render import SIZES, Scene, render
 
 
@@ -20,9 +20,9 @@ def _volume(text: str) -> float:
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="karaoke-maker", description="Make a karaoke MP4 from a song and its lyrics.")
-    p.add_argument("audio", type=Path, help="the song (MP3, or anything ffmpeg reads)")
+    p.add_argument("audio", help="the song: an MP3 (or anything ffmpeg reads) or a YouTube address")
     p.add_argument("lyrics", type=Path, help="the words as plain text, or an .lrc file whose timing is used as it is")
-    p.add_argument("-o", "--out", type=Path, help="output folder (default: '<song>-karaoke' next to the song)")
+    p.add_argument("-o", "--out", type=Path, help="output folder (default: '<song>-karaoke' next to the song, or here for YouTube)")
     p.add_argument("--title", default="", help="shown before the singing starts")
     p.add_argument("--artist", default="")
     p.add_argument("--background", type=Path, help="picture to put, blurred and darkened, behind the words")
@@ -30,6 +30,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--size", choices=SIZES, default="1080p")
     p.add_argument("--backing", type=_volume, default=1.0, metavar="VOLUME", help="backing vocals: 0 = none, 1 = as recorded (default)")
     p.add_argument("--lead", type=_volume, default=0.0, metavar="VOLUME", help="lead vocal: 0 = none (default); 0.15 makes a quiet guide")
+    p.add_argument("--gap-guide", type=_volume, default=0.3, metavar="VOLUME", help="lead vocal only where the band stops playing (default: 0.3; 0 = none)")
     p.add_argument("--model", choices=separation.KARAOKE_MODELS, default="bs", help="which model takes the lead out (default: bs)")
     p.add_argument("--language", default="en", help="language code of the lyrics (default: en)")
     p.add_argument("--whisper-model", default="medium", help="Whisper model used for timing (default: medium)")
@@ -45,7 +46,9 @@ def _progress(fraction: float) -> None:
 
 
 def run(args: argparse.Namespace) -> Path:
-    for path in (args.audio, args.lyrics, args.background, args.font):
+    from_youtube = youtube.is_url(args.audio)
+    audio = None if from_youtube else Path(args.audio)
+    for path in (audio, args.lyrics, args.background, args.font):
         if path and not path.is_file():
             raise ValueError(f"No such file: {path}")
     if not shutil.which("ffmpeg"):
@@ -54,20 +57,29 @@ def run(args: argparse.Namespace) -> Path:
     timed = lyr.is_lrc(text)
     if not timed and not lyr.clean(text):
         raise ValueError(f"{args.lyrics} has no lyrics in it")
-    out = args.out or args.audio.with_name(f"{args.audio.stem}-karaoke")
-    out.mkdir(parents=True, exist_ok=True)
     began = time.monotonic()
 
     def say(message: str) -> None:
         print(f"[{time.monotonic() - began:4.0f}s] {message}", flush=True)
 
+    title, artist = args.title, args.artist
+    if from_youtube:
+        say("Getting the sound from YouTube")
+        song = youtube.fetch(args.audio)
+        audio = song.path
+        title, artist = title or song.title, artist or song.artist
+        out = args.out or Path(f"{youtube.folder_name(song.title)}-karaoke")
+    else:
+        out = args.out or audio.with_name(f"{audio.stem}-karaoke")
+    out.mkdir(parents=True, exist_ok=True)
+
     say("Separating lead vocal, backing vocals and instruments")
-    stems = separation.get_stems(args.audio, out / "stems", args.model)
+    stems = separation.get_stems(audio, out / "stems", args.model)
     duration = len(stems["drums"]) / separation.RATE
     if args.start < 0 or args.start >= duration or (args.duration is not None and args.duration <= 0):
         raise ValueError(f"--start and --duration must pick a part of the song, which is {duration:.0f} s long")
     sound = out / "karaoke.wav"
-    sf.write(sound, separation.karaoke_mix(stems, args.backing, args.lead), separation.RATE, subtype="PCM_16")
+    sf.write(sound, separation.karaoke_mix(stems, args.backing, args.lead, args.gap_guide), separation.RATE, subtype="PCM_16")
 
     if timed:
         lines = lyr.tidy(lyr.parse_lrc(text), duration)
@@ -91,7 +103,7 @@ def run(args: argparse.Namespace) -> Path:
         raise ValueError(f"{args.lyrics} has no lyrics in it")
 
     say("Drawing the video")
-    scene = Scene(lines, SIZES[args.size], args.title, args.artist, args.background, args.font)
+    scene = Scene(lines, SIZES[args.size], title, artist, args.background, args.font)
     seconds = min(args.duration or duration, duration - args.start)
     partial = args.start > 0 or seconds < duration - 0.01
     video = out / ("preview.mp4" if partial else "karaoke.mp4")

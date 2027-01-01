@@ -10,7 +10,7 @@ karaoke-maker song.mp3 lyrics.txt --title "My Song" --artist "Me"
 2. **Time the lyrics**: Whisper (through stable-ts) finds when each word of your lyrics is sung.
 3. **Draw**: a scrolling lyric video is made over the song without its lead vocal.
 
-It is a companion to [music-video-maker](https://github.com/damdavid/music-video-maker), whose lyric timing it borrows. Everything runs on your own computer.
+It is a companion to [music-video-maker](https://github.com/damdavid/music-video-maker), whose lyric timing it borrows. Everything runs on your own computer; the internet is only used to download the models and, if you give it one, a YouTube video's sound.
 
 ## Setup
 
@@ -48,6 +48,16 @@ uv run karaoke-maker song.mp3 song-karaoke/lyrics.lrc
 
 Any `.lrc` works, including ones that only time whole lines.
 
+**When the band stops.** Some songs leave the singer alone for a line, which would be near silence once the lead vocal is gone. In those gaps the lead stays in quietly, as a guide. `--gap-guide 0` turns this off, and a higher number makes it louder.
+
+**From YouTube.** A YouTube address works in place of the file; the title and artist are filled in from the video, and the output folder is made where you are:
+
+```bash
+uv run karaoke-maker "https://www.youtube.com/watch?v=..." lyrics.txt
+```
+
+This needs [Deno](https://deno.com) (`brew install deno`) or Node 22+. [YouTube's terms](https://www.youtube.com/static?template=terms) do not allow downloading without permission from YouTube or the rights holder, so use it for your own songs or ones you have permission for. If you have the original file, use that: it sounds better. When YouTube changes something and downloads start failing, `uv lock --upgrade-package yt-dlp && uv sync` usually fixes it.
+
 **Checking a part first.** `--start 60 --duration 20` writes a 20 second `preview.mp4`.
 
 ### Options
@@ -55,7 +65,8 @@ Any `.lrc` works, including ones that only time whole lines.
 | Option | |
 |---|---|
 | `--backing 0.5` | volume of the backing vocals; `0` removes every voice |
-| `--lead 0.15` | leaves a quiet lead vocal as a guide |
+| `--gap-guide 0.3` | volume of the lead vocal where the band stops playing; `0` leaves those gaps empty |
+| `--lead 0.15` | leaves a quiet lead vocal all the way through |
 | `--model mel` | another karaoke model, to try if the default leaves the lead in or takes the backing out |
 | `--fast` | skips fine-tuning the word timing, the slowest step |
 | `--background cover.jpg` | a picture behind the words, blurred and darkened |
@@ -73,7 +84,7 @@ Telling a lead singer from backing singers is hard, and no model always gets it 
 uv run pytest
 ```
 
-The tests use stand-ins for the models, so they download nothing. `separation.py` makes the stems, `alignment.py` times the words, `lyrics.py` reads and writes LRC, `render.py` draws the frames.
+The tests use stand-ins for the models, so they download nothing. `separation.py` makes the stems and the karaoke mix, `youtube.py` fetches a video's sound, `alignment.py` times the words, `lyrics.py` reads and writes LRC, `render.py` draws the frames.
 
 ## Licence
 

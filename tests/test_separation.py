@@ -56,3 +56,27 @@ def test_unreadable_song(tmp_path):
     (tmp_path / "x.mp3").write_text("not audio")
     with pytest.raises(ValueError, match="could not read"):
         separation.decode(tmp_path / "x.mp3")
+
+
+def test_guide_is_heard_only_where_the_band_stops():
+    rate = separation.RATE
+    noise = np.random.default_rng(2).normal(0, 0.1, (10 * rate, 2)).astype(np.float32)
+    stems = {name: np.zeros_like(noise) for name in separation.STEMS}
+    stems["drums"] = noise.copy()
+    stems["drums"][4 * rate : 6 * rate] = 0  # the band stops for two seconds
+    stems["drums"][8 * rate : 8 * rate + rate // 10] = 0  # a moment between two hits
+    stems["lead_vocals"] = np.full_like(noise, 0.1)
+    gaps = separation.gap_guide(stems["drums"], stems["lead_vocals"])
+    assert gaps[int(4.5 * rate) : int(5.5 * rate)].min() == pytest.approx(1)
+    assert gaps[: int(3.7 * rate)].max() == gaps[int(6.3 * rate) :].max() == 0
+    assert np.abs(np.diff(gaps)).max() < 0.001  # no clicks
+    mix = separation.karaoke_mix(stems, guide=0.3)
+    assert mix[5 * rate, 0] == pytest.approx(0.03)
+    np.testing.assert_array_equal(mix[: 3 * rate], stems["drums"][: 3 * rate])
+    assert separation.karaoke_mix(stems, lead=0.5, guide=0.3)[5 * rate, 0] == pytest.approx(0.05)
+
+
+def test_no_guide_where_nobody_sings():
+    band = np.full((separation.RATE * 4, 2), 0.1, np.float32)
+    band[separation.RATE * 2 :] = 0
+    assert separation.gap_guide(band, np.zeros_like(band)).max() == 0
