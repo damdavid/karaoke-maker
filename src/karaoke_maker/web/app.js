@@ -31,12 +31,12 @@ const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 // ---------- live mix: the separated tracks play together, each with its own volume
 const player = {
-  context: null, buffers: null, gains: {}, sources: [], from: 0, began: 0, playing: false, duration: 0, loading: 0, starting: 0, scale: 1,
+  context: null, raw: null, plan: "", buffers: null, gains: {}, sources: [], from: 0, began: 0, playing: false, duration: 0, loading: 0, starting: 0, scale: 1,
 
   async load(name, scale) {
     const ticket = ++this.loading;
     this.stop();
-    this.buffers = null;
+    this.buffers = this.raw = null;
     this.from = 0;
     // Only decodes; the sound itself is opened by a click (see wake).
     const decoder = new OfflineAudioContext(2, 1, 44100);
@@ -46,11 +46,12 @@ const player = {
       return decoder.decodeAudioData(await reply.arrayBuffer());
     }));
     if (ticket !== this.loading) return false;
-    this.buffers = { band, backing, lead, guide: new AudioBuffer({ numberOfChannels: 2, length: lead.length, sampleRate: lead.sampleRate }) };
+    this.raw = { band, backing, lead };
+    this.plan = "";
     this.duration = band.duration;
     this.scale = scale;
     this.setVolumes();
-    await this.findGaps(name);
+    await this.remix(name);
     return ticket === this.loading;
   },
   /** Opens the sound. Browsers keep it silent unless this happens during a click or key press. */
@@ -70,23 +71,34 @@ const player = {
     const wanted = { band: 1, backing, lead, guide: Math.max(0, guide - lead) };
     for (const [part, v] of Object.entries(wanted)) this.gains[part].gain.setTargetAtTime(v / this.scale, this.context.currentTime, 0.02);
   },
-  /** The guide track is the lead, let through only where the band stops; where that is depends on the backing volume. */
-  async findGaps(name) {
+  /**
+   * Makes the lead, backing and guide as the video will have them: voices move between lead and backing where the lyrics
+   * say so, and the guide is the lead where the band stops (which depends on the backing volume).
+   */
+  async remix(name) {
     const { backing } = volumes();
-    const gaps = await api(at(name, "/gaps?backing=" + backing));
-    if (!this.buffers || !song || song.name !== name || backing !== volumes().backing) return;
-    const { lead } = this.buffers;
-    const guide = new AudioBuffer({ numberOfChannels: 2, length: lead.length, sampleRate: lead.sampleRate });
-    const hop = lead.sampleRate / SCALE_HOP;
+    const plan = await api(at(name, "/mix?backing=" + backing));
+    if (!this.raw || !song || song.name !== name || backing !== volumes().backing) return;
+    const key = JSON.stringify(plan);
+    if (key === this.plan) return;
+    this.plan = key;
+    const { band, lead: a, backing: b } = this.raw;
+    const fresh = () => new AudioBuffer({ numberOfChannels: 2, length: a.length, sampleRate: a.sampleRate });
+    const next = { band, backing: fresh(), lead: fresh(), guide: fresh() };
+    const hop = a.sampleRate / SCALE_HOP, last = plan.gaps.length - 1;
     for (let c = 0; c < 2; c++) {
-      const from = lead.getChannelData(c), to = guide.getChannelData(c);
-      for (let i = 0; i < to.length; i++) {
-        const x = Math.max(0, i / hop - 0.5), k = Math.floor(x);
-        const a = gaps[Math.min(k, gaps.length - 1)], b = gaps[Math.min(k + 1, gaps.length - 1)];
-        if (a || b) to[i] = from[i] * (a + (b - a) * (x - k));
+      const from = [a, b].map((x) => x.getChannelData(c));
+      const to = [next.lead, next.backing, next.guide].map((x) => x.getChannelData(c));
+      for (let i = 0; i < a.length; i++) {
+        const x = Math.max(0, i / hop - 0.5), k = Math.min(Math.floor(x), last), k2 = Math.min(k + 1, last), part = x - k;
+        const value = (v) => (v[k] === v[k2] ? v[k] : v[k] + (v[k2] - v[k]) * part);
+        const up = value(plan.toLead), down = value(plan.toBacking), gap = value(plan.gaps);
+        to[0][i] = from[0][i] * (1 - down) + from[1][i] * up;
+        to[1][i] = from[1][i] * (1 - up) + from[0][i] * down;
+        to[2][i] = to[0][i] * gap;
       }
     }
-    this.buffers.guide = guide;
+    this.buffers = next;
     if (this.playing) this.play(this.now());
   },
   now() {
@@ -183,7 +195,7 @@ function drawWave(t) {
     if (a < -80 || a > w) continue;
     g.fillStyle = word.start <= t ? "#ffcd3c" : "#f2effc";
     g.fillRect(a, 20, 1, h - 20);
-    if (a >= free) { g.fillText(word.text, a + 2, 14); free = a + g.measureText(word.text).width + 7; }
+    if (a >= free) { const shown = word.text.replace(/[{}]/g, ""); g.fillText(shown, a + 2, 14); free = a + g.measureText(shown).width + 7; }
   }
   g.fillStyle = "#ffffff";
   g.fillRect(w / 3 - 1, 0, 2, h);
@@ -206,6 +218,20 @@ function shift(words, by) {
   const move = Math.max(by, -words[0].start);
   for (const w of words) { w.start += move; w.end += move; }
 }
+/** Who sings a line, as its brackets say: {lead}, (backing), or "" for left to the model. */
+function voiceOf(words) {
+  const text = textOf(words);
+  if (/^\{[^{}]*\}$/.test(text)) return "lead";
+  if (/^\([^()]*\)$/.test(text)) return "backing";
+  return /[{}()]/.test(text) ? "some" : "";
+}
+function setVoice(words, voice) {
+  const was = voiceOf(words);
+  for (const w of words) w.text = w.text.replace(voice === "backing" || (voice === "" && was !== "some") ? /[{}()]/g : /[{}]/g, "") || "–";
+  const [open, close] = { lead: "{}", backing: "()" }[voice] ?? ["", ""];
+  words[0].text = open + words[0].text;
+  words.at(-1).text += close;
+}
 let saving = Promise.resolve(), saveTimer = 0;
 function saveLinesSoon() {
   clearTimeout(saveTimer);
@@ -219,7 +245,9 @@ function flushLines() {
     const { name } = song, body = JSON.stringify(lines);
     saving = saving.catch(() => {}).then(async () => {
       const next = await api(at(name, "/lines"), { method: "PUT", body });
-      if (song?.name === name) show(next);
+      if (song?.name !== name) return;
+      show(next);
+      if (player.raw) await player.remix(name);
     });
     saving.catch(complain);
   }
@@ -254,6 +282,12 @@ function drawLines() {
       else lines[i] = spread(text.value, words[0].start, Math.max(endOf(words), words[0].start + 0.5));
       changed(i);
     };
+    const voice = document.createElement("select");
+    voice.setAttribute("aria-label", "Who sings: " + textOf(words));
+    const now = voiceOf(words);
+    for (const [value, label] of [["", "Auto"], ["lead", "Lead"], ["backing", "Backing"], ...(now === "some" ? [["some", "Mixed"]] : [])]) voice.append(new Option(label, value, false, value === now));
+    voice.className = now;
+    voice.onchange = () => { setVoice(words, voice.value); $("lines").children[changed(i)].querySelector("select").focus(); };
     const tools = document.createElement("span");
     const nudge = (by) => () => { shift(words, by); const to = changed(i); if (player.playing) player.play(Math.max(0, words[0].start - 0.6)); focusTool(to, by < 0 ? 0 : 1); };
     tools.append(
@@ -265,7 +299,7 @@ function drawLines() {
         lines.splice(i, 1); drawLines(); saveLinesSoon();
       }),
     );
-    row.append(start, text, tools);
+    row.append(start, text, voice, tools);
     return row;
   }));
   list.scrollTop = top;
@@ -447,6 +481,12 @@ $("wave").onclick = (event) => {
   player.seek(player.now() - SPAN / 3 + ((event.clientX - box.left) / box.width) * SPAN);
 };
 $("video").onplay = () => player.stop();
+$("all-lead").onclick = () => {
+  for (const words of lines) if (!voiceOf(words)) setVoice(words, "lead");
+  drawLines();
+  saveLinesSoon();
+};
+$("words").parentElement.ontoggle = () => { if ($("words").parentElement.open) $("words").value = lines.map(textOf).join("\n"); };
 $("add").onclick = () => {
   const t = player.now();
   const line = [{ start: t, end: t + 1, text: "New" }, { start: t + 1, end: t + 2, text: "line" }];
@@ -465,7 +505,7 @@ for (const id of VOLUMES) $(id).oninput = () => {
   player.setVolumes();
   unsaved = volumes();
   clearTimeout(volumeTimer);
-  volumeTimer = setTimeout(attempt(async () => { await settle(); if (id === "backing") await player.findGaps(song.name); }), 300);
+  volumeTimer = setTimeout(attempt(async () => { await settle(); if (id === "backing") await player.remix(song.name); }), 300);
 };
 for (const id of ["title", "artist", "size"]) $(id).onchange = attempt(() => save({ [id]: $(id).value }));
 $("background").onchange = attempt(async () => {

@@ -24,7 +24,7 @@ KARAOKE_MODELS = {
 }
 STEM_MODEL = "htdemucs.yaml"
 # Goes up when stems are made differently, so that older ones are brought up to date.
-RECIPE = 2
+RECIPE = 3
 STEMS = ("lead_vocals", "backing_vocals", "drums", "bass", "other")
 # The separator rescales anything louder than 0.9, which would stop the stems adding up; songs go in just below that.
 SAFE_PEAK = 0.89
@@ -64,14 +64,14 @@ def _run(model: str, mix: np.ndarray) -> dict[str, np.ndarray]:
     return out
 
 
-def _level(x: np.ndarray, hop: int, count: int, window: int) -> np.ndarray:
+def level(x: np.ndarray, hop: int, count: int, window: int) -> np.ndarray:
     """Loudness in dB of `count` steps of `hop` frames, averaged over `window` steps."""
     power = (x[: count * hop] ** 2).reshape(count, -1).mean(axis=1)
     window = min(count, window)
     return 10 * np.log10(np.convolve(power, np.ones(window) / window, "same")[:count] + 1e-10)
 
 
-def _envelope(flag: np.ndarray, hop: int, length: int, shortest_gap: int, shortest_run: int) -> np.ndarray:
+def envelope(flag: np.ndarray, hop: int, length: int, shortest_gap: int, shortest_run: int) -> np.ndarray:
     """A flag per step as a volume per frame, with soft edges, and without interruptions or runs shorter than these."""
     flag, count = flag.copy(), len(flag)
     for value, shortest in ((False, shortest_gap), (True, shortest_run)):
@@ -85,31 +85,11 @@ def _envelope(flag: np.ndarray, hop: int, length: int, shortest_gap: int, shorte
     return np.interp(np.arange(length), np.arange(count) * hop + hop / 2, soft).astype(np.float32)
 
 
-def leaderless(lead: np.ndarray, backing: np.ndarray, band: np.ndarray) -> np.ndarray:
-    """Where the model found no lead although strong voices sing in the middle of the stereo picture; one value per frame.
-
-    The models take a doubled lead for a group and file all of it under backing. Real backing is usually spread wide, or
-    sung under a lead, and is left alone.
-    """
-    hop = RATE // 50
-    count = len(lead) // hop
-    if count < 2:
-        return np.zeros(len(lead), np.float32)
-    window = 75  # 1.5 s, so that the breaths of a lead do not look like its absence
-    voices = _level(backing, hop, count, window)
-    centre = _level(backing.mean(axis=1, keepdims=True), hop, count, window)
-    sides = _level((backing[:, :1] - backing[:, 1:]) / 2, hop, count, window)
-    alone = (_level(lead, hop, count, window) < voices - 12) & (sides < centre - 7) & (voices > _level(band, hop, count, window) - 15) & (voices > -40)
-    return _envelope(alone, hop, len(lead), 50, 50)
-
-
 def sort_voices(stems: dict[str, np.ndarray], model: str) -> dict[str, np.ndarray]:
     """The stems with their voices sorted into lead and backing again."""
     voices = stems["lead_vocals"] + stems["backing_vocals"]
     lead = _run(KARAOKE_MODELS[model], voices)["vocals"]
-    backing = voices - lead
-    misfiled = backing * leaderless(lead, backing, stems["drums"] + stems["bass"] + stems["other"])[:, None]
-    return {**stems, "lead_vocals": lead + misfiled, "backing_vocals": backing - misfiled}
+    return {**stems, "lead_vocals": lead, "backing_vocals": voices - lead}
 
 
 def split(mix: np.ndarray, model: str) -> dict[str, np.ndarray]:
@@ -138,7 +118,7 @@ def get_stems(audio: Path, folder: Path, model: str) -> dict[str, np.ndarray]:
         stems = {name: sf.read(p, dtype="float32", always_2d=True)[0] for name, p in paths.items()}
         if found == key:
             return stems
-        stems = sort_voices(stems, model)  # made before recipe 2, which only added this step
+        stems = sort_voices(stems, model)  # older recipes differ only in this step
     stems = stems or split(decode(audio), model)
     folder.mkdir(parents=True, exist_ok=True)
     marker.unlink(missing_ok=True)  # written last, so an interrupted run is never mistaken for a finished one
@@ -156,11 +136,11 @@ def gap_guide(accompaniment: np.ndarray, lead: np.ndarray) -> np.ndarray:
         return np.zeros(len(lead), np.float32)
 
     # Over 0.3 s, so the space between two drum hits is not a gap.
-    band, voice = _level(accompaniment, hop, count, 15), _level(lead, hop, count, 15)
+    band, voice = level(accompaniment, hop, count, 15), level(lead, hop, count, 15)
     usual = np.percentile(band, 75)
     gap = (band < usual - GAP_DB) & (voice > usual - 20) & (voice > band)
     # Breaths inside a gap do not end it, and a moment's dip does not start one.
-    return _envelope(gap, hop, len(lead), 20, 15)
+    return envelope(gap, hop, len(lead), 20, 15)
 
 
 def karaoke_mix(stems: dict[str, np.ndarray], backing: float = 1.0, lead: float = 0.0, guide: float = 0.0) -> np.ndarray:

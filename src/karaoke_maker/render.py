@@ -130,7 +130,7 @@ class Scene:
         return np.clip(base + noise, 0, 255).astype(np.float32)
 
     def _layout(self, line: Line, y: float, row_h: float) -> list[_Row]:
-        texts = [w.text for w in line.words]
+        texts = [w.shown for w in line.words]
         space = self.font.getlength(" ")
         widths = [self.font.getlength(t) for t in texts]
         limit = self.w * 0.88
@@ -151,8 +151,8 @@ class Scene:
             spans, x = [], float(pad)
             for i in group:
                 word = line.words[i]
-                draw.text((x, box[1] / 2), word.text, font=font, fill=255, anchor="lm")
-                if word.backing:
+                draw.text((x, box[1] / 2), word.shown, font=font, fill=255, anchor="lm")
+                if word.voice == "backing":
                     a, b = int(x - space / 2), int(x + widths[i] + space / 2)
                     unsung[:, max(0, a) : b], sung[:, max(0, a) : b] = BACKING_UNSUNG, BACKING_SUNG
                 spans.append((x, x + widths[i], word.start, word.end))

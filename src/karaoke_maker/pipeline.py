@@ -7,7 +7,7 @@ import numpy as np
 import soundfile as sf
 
 from karaoke_maker import lyrics as lyr
-from karaoke_maker import separation
+from karaoke_maker import separation, voices
 from karaoke_maker.render import SIZES, Scene, render
 
 Say = Callable[[str], None]
@@ -60,6 +60,7 @@ def make_video(
     on_progress: Callable[[float], None] | None = None,
 ) -> Path:
     duration = len(stems["drums"]) / separation.RATE
+    stems = voices.assign(stems, lines)
     sound = out / "karaoke.wav"
     sf.write(sound, separation.karaoke_mix(stems, backing, lead, guide), separation.RATE, subtype="PCM_16")
     scene = Scene(lines, SIZES[size], title, artist, background, font)

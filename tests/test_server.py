@@ -177,9 +177,11 @@ def test_a_job_that_dies_says_so(ready, monkeypatch):
     assert "job.log" in finish(ready)["error"]
 
 
-def test_gaps_match_the_mix(ready):
-    gaps = ready("GET", "/api/songs/tune-karaoke/gaps?backing=0")[1]
-    assert len(gaps) == 100 and max(gaps) == 0
+def test_mix_follows_the_marks(ready):
+    ready("PUT", "/api/songs/tune-karaoke/lines", [[{"start": 0.2, "end": 0.8, "text": "{One}"}], [{"start": 1.5, "end": 1.8, "text": "(two)"}]])
+    plan = ready("GET", "/api/songs/tune-karaoke/mix?backing=0")[1]
+    assert {k: len(v) for k, v in plan.items()} == {"toLead": 100, "toBacking": 100, "gaps": 100}
+    assert (plan["toLead"][25], plan["toBacking"][25], plan["toLead"][82], plan["toBacking"][82]) == (1, 0, 0, 1)
 
 
 def test_preview_tracks_are_half_volume(ready):

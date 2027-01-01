@@ -34,7 +34,7 @@ uv run karaoke-maker --web
 This opens a page in your browser, served from your own computer. Add a song and its lyrics, wait while it is separated and timed, then:
 
 - **Mix**: set the backing, lead and gap-guide volumes while you listen.
-- **Timing**: click a line to hear it, nudge it, start it at the moment you are hearing, or correct its words.
+- **Timing**: click a line to hear it, nudge it, start it at the moment you are hearing, or correct its words. Say whether a line is lead or backing when the model got it wrong.
 - **Video**: pick a size and a background picture, make the video, watch it and download it.
 
 Songs are kept in the `songs` folder where you started it (`--songs FOLDER` changes that, `--port` the port). Songs made on the command line show up too, if the sound file and its `-karaoke` folder are both in there. The page only answers this computer.
@@ -45,7 +45,7 @@ Songs are kept in the `songs` folder where you started it (`--songs FOLDER` chan
 uv run karaoke-maker song.mp3 lyrics.txt
 ```
 
-`lyrics.txt` has one sung line per line. Section tags such as `[Chorus]` are ignored, and words in `(parentheses)` are coloured as backing vocals. Everything goes into `song-karaoke/`:
+`lyrics.txt` has one sung line per line. Section tags such as `[Chorus]` are ignored. Everything goes into `song-karaoke/`:
 
 | File | What |
 |---|---|
@@ -53,6 +53,16 @@ uv run karaoke-maker song.mp3 lyrics.txt
 | `karaoke.wav` | its sound: the song without the lead vocal |
 | `lyrics.lrc` | the word timing |
 | `stems/` | `lead_vocals`, `backing_vocals`, `drums`, `bass`, `other` (they add up to the original song), and `all_vocals` |
+
+**Lead or backing?** The model decides which voice is the lead, and sometimes gets it wrong. Marks in the lyrics overrule it, for whole lines or single words:
+
+| In the lyrics | What happens while it is sung |
+|---|---|
+| `{never let you go}` | lead: every voice is removed (the braces are not shown) |
+| `(never let you go)` | backing: every voice is kept, and the words are coloured as backing |
+| `never let you go` | the model decides |
+
+The marks work in plain lyrics and in `.lrc` files. They change the karaoke sound, not the files in `stems/`.
 
 **Fixing the timing.** Edit `lyrics.lrc` (each word has a `<mm:ss.xx>` start time), then pass it in place of the text. The stems are reused and the timing is taken as it is, so only the video is made again:
 
@@ -90,7 +100,7 @@ This needs [Deno](https://deno.com) (`brew install deno`) or Node 22+. [YouTube'
 
 ## How well does it work?
 
-Telling a lead singer from backing singers is hard, and no model always gets it right. It works best when one voice clearly leads. Where the lead is doubled or stacked in harmony, as in many choruses, some of it can stay behind, or some backing can go with it. Where no lead is found but strong voices sing in the middle of the stereo picture, they are taken to be the lead and removed. Try `--model mel`, and if voices still get in the way, `--backing 0` gives a clean instrumental.
+Telling a lead singer from backing singers is hard, and no model always gets it right. It works best when one voice clearly leads. Where the lead is doubled or stacked in harmony, as in many choruses, some of it can stay behind, or some backing can go with it. Mark those lines as [lead or backing](#the-command-line) yourself. Try `--model mel`, and if voices still get in the way, `--backing 0` gives a clean instrumental.
 
 ## Development
 
@@ -98,7 +108,7 @@ Telling a lead singer from backing singers is hard, and no model always gets it 
 uv run pytest
 ```
 
-The tests use stand-ins for the models, so they download nothing. `separation.py` makes the stems and the karaoke mix, `youtube.py` fetches a video's sound, `alignment.py` times the words, `lyrics.py` reads and writes LRC, `render.py` draws the frames and `pipeline.py` joins these steps. `server.py` serves the page in `web/` and runs each slow step as its own process (`job.py`).
+The tests use stand-ins for the models, so they download nothing. `separation.py` makes the stems and the karaoke mix, `youtube.py` fetches a video's sound, `alignment.py` times the words, `lyrics.py` reads and writes LRC, `voices.py` applies the lead and backing marks, `render.py` draws the frames and `pipeline.py` joins these steps. `server.py` serves the page in `web/` and runs each slow step as its own process (`job.py`).
 
 ## Licence
 

@@ -34,7 +34,7 @@
       <label>Artist <input id="c-artist"></label>
     </div>
     <label>Lyrics
-      <textarea id="c-lyrics" rows="14" placeholder="One sung line per line. Tags like [Chorus] are ignored; (words in brackets) are shown as backing vocals. Timed .lrc lyrics work too."></textarea>
+      <textarea id="c-lyrics" rows="14" placeholder="One sung line per line. Tags like [Chorus] are ignored; (words in brackets) are backing vocals and stay in; {words in braces} are lead and every voice is removed. Timed .lrc lyrics work too."></textarea>
     </label>
     <div class="row">
       <label>Language <input id="c-language" value="en" size="3" maxlength="3" pattern="[a-z]{2,3}"></label>
@@ -74,8 +74,9 @@
         <section class="card">
           <h2>Timing</h2>
           <p class="hint">Click a line to hear it. “Now” starts the line at the moment you are hearing.</p>
+          <p class="hint"><b>Who sings?</b> <b>Lead</b> removes every voice during the line, <b>Backing</b> keeps every voice, <b>Auto</b> leaves it to the model. For single words, type {braces} around lead words and (brackets) around backing words. For a backing part with no line yet, stop there and add one.</p>
           <ol id="lines"></ol>
-          <button id="add">Add a line here</button>
+          <div class="row"><button id="add">Add a line here</button> <button id="all-lead">Mark all Auto lines as Lead</button></div>
           <details>
             <summary>Change the words or time them again</summary>
             <textarea id="words" rows="12" aria-label="Lyrics"></textarea>

@@ -1,3 +1,4 @@
+from karaoke_maker.alignment import restore_marks
 from karaoke_maker.lyrics import Line, Word, clean, is_lrc, parse_lrc, tidy, to_lrc
 
 
@@ -33,6 +34,19 @@ def test_repeated_line_tags_and_blank_lines():
 
 def test_tidy_marks_backing_words_and_repairs_bad_times():
     (line,) = tidy([Line([Word(1, 2, "a"), Word(0.5, 900, "(b"), Word(3, 4, "c)"), Word(99, 120, "d")]), Line([])], duration=100)
-    assert [w.backing for w in line.words] == [False, True, True, False]
+    assert [w.voice for w in line.words] == ["", "backing", "backing", ""]
     assert (line.words[1].start, line.words[1].end) == (1, 3)
     assert line.end <= 100
+
+
+def test_marks_survive_a_round_trip_and_braces_are_not_shown():
+    (line,) = parse_lrc("[00:01.00]<00:01.00>{Hold <00:02.00>on} <00:03.00>({hold} <00:04.00>on) <00:05.00>now <00:06.00>")
+    assert [w.voice for w in line.words] == ["lead", "lead", "lead", "backing", ""]
+    assert [w.shown for w in line.words] == ["Hold", "on", "(hold", "on)", "now"]
+    assert [w.voice for w in parse_lrc(to_lrc([line]))[0].words] == [w.voice for w in line.words]
+
+
+def test_marks_are_put_back_after_timing():
+    lines = [[Word(1, 2, "Hold"), Word(2, 3, "on")], [Word(3, 4, "mid"), Word(4, 5, "-air")], [Word(5, 6, "now")]]
+    restore_marks(lines, "Hold {on}\n{mid-air}\nnow")
+    assert [[w.text for w in words] for words in lines] == [["Hold", "{on}"], ["{mid", "-air}"], ["now"]]

@@ -43,11 +43,14 @@ progress { accent-color: var(--gold); width: 180px; }
 .mix output { float: right; color: var(--text); font-variant-numeric: tabular-nums; }
 .columns { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 #lines { list-style: none; margin: 0 0 12px; padding: 0; max-height: 480px; overflow-y: auto; position: relative; }
-#lines li { display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; align-items: center; padding: 3px 4px; border-radius: 7px; }
+#lines li { display: grid; grid-template-columns: 62px 1fr 92px auto; gap: 8px; align-items: center; padding: 3px 4px; border-radius: 7px; }
 #lines li.now { background: #2f2760; }
 #lines li > button { padding: 4px 6px; font-variant-numeric: tabular-nums; color: var(--gold); }
 #lines input { width: 100%; background: transparent; border-color: transparent; padding: 4px 6px; }
 #lines input:hover, #lines input:focus { background: #171331; border-color: var(--line); }
+#lines select { padding: 4px; color: var(--dim); }
+#lines select.lead { color: var(--gold); }
+#lines select.backing, #lines select.some { color: var(--blue); }
 #lines span { display: flex; gap: 3px; visibility: hidden; }
 #lines li:hover span, #lines li:focus-within span, #lines li.now span { visibility: visible; }
 #lines span button { padding: 3px 7px; font-size: 13px; }

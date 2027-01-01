@@ -7,6 +7,7 @@ _LINE_TAG = re.compile(r"\[(\d+):(\d+(?:\.\d+)?)\]")
 _WORD_TAG = re.compile(r"<(\d+):(\d+(?:\.\d+)?)>")
 # "Fall , fall": left alone, the comma would be timed as a word of its own.
 _LOOSE_PUNCTUATION = re.compile(r"\s+([,.;:!?…]+)(?=\s|$)")
+BRACES = str.maketrans("", "", "{}")
 _SECTION_TAG = re.compile(r"\[[^\]]*\]")
 # Applied to an LRC's last line, which has no following line to end it.
 LAST_LINE_S = 4.0
@@ -21,7 +22,11 @@ class Word:
     start: float
     end: float
     text: str
-    backing: bool = False  # inside (parentheses): sung by the backing vocals
+    voice: str = ""  # "backing" inside (parentheses), "lead" inside {braces}, which win; else not marked
+
+    @property
+    def shown(self) -> str:
+        return self.text.translate(BRACES)
 
 
 @dataclass
@@ -48,10 +53,10 @@ def is_lrc(text: str) -> bool:
 
 
 def tidy(lines: list[Line], duration: float | None = None) -> list[Line]:
-    """Drops empty lines, puts every time in order and inside the song, and marks backing words."""
+    """Drops empty lines, puts every time in order and inside the song, and notes which words are marked lead or backing."""
     out = [line for line in lines if line.words]
-    depth = 0
     for line in out:
+        round_, curly = 0, 0  # an unclosed bracket never leaks into the next line
         previous = 0.0
         for i, w in enumerate(line.words):
             w.start = max(w.start, previous)
@@ -64,10 +69,11 @@ def tidy(lines: list[Line], duration: float | None = None) -> list[Line]:
             if duration is not None:
                 w.end = min(w.end, duration)
             previous = w.start
-            depth += w.text.count("(")
-            w.backing = depth > 0
-            depth = max(0, depth - w.text.count(")"))
-        depth = 0  # an unclosed bracket never leaks into the next line
+            round_ += w.text.count("(")
+            curly += w.text.count("{")
+            w.voice = "lead" if curly else "backing" if round_ else ""
+            round_ = max(0, round_ - w.text.count(")"))
+            curly = max(0, curly - w.text.count("}"))
     return sorted(out, key=lambda line: line.start)
 
 

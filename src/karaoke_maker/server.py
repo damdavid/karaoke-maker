@@ -22,10 +22,11 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import numpy as np
 import soundfile as sf
 
 from karaoke_maker import lyrics as lyr
-from karaoke_maker import separation, youtube
+from karaoke_maker import separation, voices, youtube
 from karaoke_maker.job import MARK, PREVIEW, PREVIEW_SCALE
 from karaoke_maker.render import SIZES
 
@@ -194,16 +195,24 @@ class Library:
         tmp.write_text(lyr.to_lrc(lines), encoding="utf-8")
         tmp.replace(d / "lyrics.lrc")
 
-    def gaps(self, d: Path, backing: float) -> list[float]:
-        """How much of the guide vocal is heard, 50 times a second, for this much backing."""
+    def mix(self, d: Path, backing: float) -> dict[str, list[float]]:
+        """What the page needs to mix as the video will be, 50 times a second: how much backing counts as lead, how much
+        lead counts as backing, and how much of the guide is heard with this much backing."""
         sound = {}
         for p in PREVIEW:
             path = d / "preview" / f"{p}.wav"
             if not path.exists():
                 raise Problem(409, "The song is not ready yet")
             sound[p] = sf.read(path, dtype="float32", always_2d=True)[0] / PREVIEW_SCALE
+        silent = np.zeros_like(sound["band"])
+        stems = {"drums": sound["band"], "bass": silent, "other": silent, "lead_vocals": sound["lead"], "backing_vocals": sound["backing"]}
+        lines = lyr.parse_lrc((d / "lyrics.lrc").read_text(encoding="utf-8"))
+        to_lead, to_backing = voices.moves(stems, lines)
+        stems = voices.assign(stems, lines)
+        gaps = separation.gap_guide(sound["band"] + backing * stems["backing_vocals"], stems["lead_vocals"])
         hop = separation.RATE // 50
-        return [round(float(v), 3) for v in separation.gap_guide(sound["band"] + backing * sound["backing"], sound["lead"])[hop // 2 :: hop]]
+        every = slice(hop // 2, None, hop)
+        return {k: np.round(v[every].astype(float), 3).tolist() for k, v in (("toLead", to_lead), ("toBacking", to_backing), ("gaps", gaps))}
 
     def busy(self, name: str | None = None) -> bool:
         return bool(self.job and self.job["running"] and name in (None, self.job["name"]))
@@ -413,12 +422,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"name": name}, 201)
             case ("GET", "api", "songs", name):
                 return self._json(library.describe(name))
-            case ("GET", "api", "songs", name, "gaps"):
+            case ("GET", "api", "songs", name, "mix"):
                 try:
                     backing = min(2.0, max(0.0, float(query.get("backing", ["1"])[0])))
                 except ValueError as error:
                     raise Problem(400, "Not a volume") from error
-                return self._json(library.gaps(library.folder(name), backing))
+                return self._json(library.mix(library.folder(name), backing))
             case ("GET", "api", "songs", name, "sound", part) if part in PREVIEW:
                 return self._file(library.folder(name) / "preview" / f"{part}.wav")
             case ("GET", "api", "songs", name, "files", file) if file in DOWNLOADS:

@@ -97,15 +97,3 @@ def test_older_stems_only_get_the_new_step(fake_models, tmp_path):
     assert separation.up_to_date(tmp_path / "stems")
     np.testing.assert_allclose(sum(again.values()), sum(first.values()), atol=1e-5)
 
-
-def test_centred_voices_without_a_lead_are_the_lead():
-    rate = separation.RATE
-    rng = np.random.default_rng(3)
-    one, two = (rng.normal(0, 0.1, (12 * rate, 1)).astype(np.float32) for _ in range(2))
-    centred, wide = np.hstack([one, one]), np.hstack([one, two])
-    band = np.hstack([two, one])
-    lead = np.zeros_like(centred)
-    lead[: 6 * rate] = centred[: 6 * rate]  # a lead for six seconds, then none is found
-    found = separation.leaderless(lead, centred, band)
-    assert found[: 5 * rate].max() == 0 and found[8 * rate :].min() == pytest.approx(1)
-    assert separation.leaderless(lead, wide, band).max() == 0
