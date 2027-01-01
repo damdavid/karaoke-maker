@@ -25,7 +25,21 @@ uv run karaoke-maker --help
 
 The first run downloads the models: about 300 MB for separation (to `~/.cache/karaoke-maker`) and 1.5 GB for Whisper `medium` (to `~/.cache/whisper`). An Apple silicon Mac or an NVIDIA GPU makes separation much faster.
 
-## Using it
+## The web page
+
+```bash
+uv run karaoke-maker --web
+```
+
+This opens a page in your browser, served from your own computer. Add a song and its lyrics, wait while it is separated and timed, then:
+
+- **Mix**: set the backing, lead and gap-guide volumes while you listen.
+- **Timing**: click a line to hear it, nudge it, start it at the moment you are hearing, or correct its words.
+- **Video**: pick a size and a background picture, make the video, watch it and download it.
+
+Songs are kept in the `songs` folder where you started it (`--songs FOLDER` changes that, `--port` the port). Songs made on the command line show up too, if the sound file and its `-karaoke` folder are both in there. The page only answers this computer.
+
+## The command line
 
 ```bash
 uv run karaoke-maker song.mp3 lyrics.txt
@@ -84,7 +98,7 @@ Telling a lead singer from backing singers is hard, and no model always gets it 
 uv run pytest
 ```
 
-The tests use stand-ins for the models, so they download nothing. `separation.py` makes the stems and the karaoke mix, `youtube.py` fetches a video's sound, `alignment.py` times the words, `lyrics.py` reads and writes LRC, `render.py` draws the frames.
+The tests use stand-ins for the models, so they download nothing. `separation.py` makes the stems and the karaoke mix, `youtube.py` fetches a video's sound, `alignment.py` times the words, `lyrics.py` reads and writes LRC, `render.py` draws the frames and `pipeline.py` joins these steps. `server.py` serves the page in `web/` and runs each slow step as its own process (`job.py`).
 
 ## Licence
 

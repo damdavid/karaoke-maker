@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Karaoke maker</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<nav>
+  <h1>Karaoke maker</h1>
+  <button id="new" class="primary">New song</button>
+  <ul id="songs"></ul>
+</nav>
+<main>
+  <p id="message" role="alert" hidden></p>
+
+  <section id="job" aria-live="polite" hidden>
+    <div><strong id="job-name"></strong><span id="job-stage"></span></div>
+    <progress id="job-bar" max="1"></progress>
+    <span id="job-time"></span>
+    <button id="cancel">Cancel</button>
+  </section>
+
+  <form id="create" hidden>
+    <h2>New song</h2>
+    <div class="two">
+      <label>Sound file <input type="file" id="c-file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.opus"></label>
+      <label>or YouTube address <input type="url" id="c-youtube" placeholder="https://www.youtube.com/watch?v=…"></label>
+    </div>
+    <p class="hint">Only use YouTube songs that are yours or that you have permission for.</p>
+    <div class="two">
+      <label>Title <input id="c-title"></label>
+      <label>Artist <input id="c-artist"></label>
+    </div>
+    <label>Lyrics
+      <textarea id="c-lyrics" rows="14" placeholder="One sung line per line. Tags like [Chorus] are ignored; (words in brackets) are shown as backing vocals. Timed .lrc lyrics work too."></textarea>
+    </label>
+    <div class="row">
+      <label>Language <input id="c-language" value="en" size="3" maxlength="3" pattern="[a-z]{2,3}"></label>
+      <label class="check"><input type="checkbox" id="c-fast"> Faster, rougher word timing</label>
+    </div>
+    <button class="primary">Remove the vocals and time the lyrics</button>
+  </form>
+
+  <article id="song" hidden>
+    <header>
+      <input id="title" aria-label="Title" placeholder="Title">
+      <input id="artist" aria-label="Artist" placeholder="Artist">
+    </header>
+
+    <div id="unready" class="card" hidden>
+      <p>This song has not been separated and timed yet.</p>
+      <button id="prepare" class="primary">Remove the vocals and time the lyrics</button>
+    </div>
+
+    <div id="editor">
+      <section class="card">
+        <div class="player">
+          <button id="play" class="primary" disabled>Loading…</button>
+          <input type="range" id="seek" min="0" max="1" step="0.01" value="0" aria-label="Position in the song">
+          <output id="clock">0:00 / 0:00</output>
+        </div>
+        <canvas id="wave" height="110" aria-label="Lead vocal around the current moment; click to jump"></canvas>
+        <div class="mix">
+          <label>Backing vocals <output></output><input type="range" id="backing" min="0" max="1.5" step="0.05"></label>
+          <label>Lead vocal <output></output><input type="range" id="lead" min="0" max="1" step="0.05"></label>
+          <label>Lead where the band stops <output></output><input type="range" id="guide" min="0" max="1" step="0.05"></label>
+        </div>
+        <p class="hint">You hear the changes straight away. Space plays and pauses.</p>
+      </section>
+
+      <div class="columns">
+        <section class="card">
+          <h2>Timing</h2>
+          <p class="hint">Click a line to hear it. “Now” starts the line at the moment you are hearing.</p>
+          <ol id="lines"></ol>
+          <button id="add">Add a line here</button>
+          <details>
+            <summary>Change the words or time them again</summary>
+            <textarea id="words" rows="12" aria-label="Lyrics"></textarea>
+            <div class="row">
+              <label class="check"><input type="checkbox" id="fast"> Faster, rougher</label>
+              <label>Separation <select id="model"><option value="bs">Standard</option><option value="mel">Alternative</option></select></label>
+              <button id="retime">Time them again</button>
+            </div>
+            <p class="hint">This replaces the timing above; the old one is kept in the song’s folder.</p>
+          </details>
+        </section>
+
+        <section class="card">
+          <h2>Video</h2>
+          <video id="video" controls preload="metadata" hidden></video>
+          <p id="stale" hidden>You have changed something since this video was made.</p>
+          <div class="row">
+            <label>Size <select id="size"><option>720p</option><option>1080p</option><option value="4k">4K</option></select></label>
+            <label>Background picture <input type="file" id="background" accept="image/jpeg,image/png,image/webp"></label>
+            <button id="no-background" hidden>Remove picture</button>
+          </div>
+          <button id="render" class="primary">Make the video</button>
+          <p id="downloads" hidden>Download <a id="d-video">video</a> <a id="d-sound">sound</a> <a id="d-lrc">lyrics (.lrc)</a></p>
+        </section>
+      </div>
+    </div>
+  </article>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

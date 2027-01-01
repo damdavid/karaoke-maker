@@ -4,11 +4,9 @@ import sys
 import time
 from pathlib import Path
 
-import soundfile as sf
-
 from karaoke_maker import lyrics as lyr
-from karaoke_maker import separation, youtube
-from karaoke_maker.render import SIZES, Scene, render
+from karaoke_maker import pipeline, separation, youtube
+from karaoke_maker.render import SIZES
 
 
 def _volume(text: str) -> float:
@@ -19,7 +17,7 @@ def _volume(text: str) -> float:
 
 
 def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="karaoke-maker", description="Make a karaoke MP4 from a song and its lyrics.")
+    p = argparse.ArgumentParser(prog="karaoke-maker", description="Make a karaoke MP4 from a song and its lyrics.", epilog="karaoke-maker --web opens the web page instead.")
     p.add_argument("audio", help="the song: an MP3 (or anything ffmpeg reads) or a YouTube address")
     p.add_argument("lyrics", type=Path, help="the words as plain text, or an .lrc file whose timing is used as it is")
     p.add_argument("-o", "--out", type=Path, help="output folder (default: '<song>-karaoke' next to the song, or here for YouTube)")
@@ -54,8 +52,7 @@ def run(args: argparse.Namespace) -> Path:
     if not shutil.which("ffmpeg"):
         raise ValueError("ffmpeg is not installed (macOS: brew install ffmpeg)")
     text = args.lyrics.read_text(encoding="utf-8-sig")
-    timed = lyr.is_lrc(text)
-    if not timed and not lyr.clean(text):
+    if not lyr.is_lrc(text) and not lyr.clean(text):
         raise ValueError(f"{args.lyrics} has no lyrics in it")
     began = time.monotonic()
 
@@ -78,36 +75,27 @@ def run(args: argparse.Namespace) -> Path:
     duration = len(stems["drums"]) / separation.RATE
     if args.start < 0 or args.start >= duration or (args.duration is not None and args.duration <= 0):
         raise ValueError(f"--start and --duration must pick a part of the song, which is {duration:.0f} s long")
-    sound = out / "karaoke.wav"
-    sf.write(sound, separation.karaoke_mix(stems, args.backing, args.lead, args.gap_guide), separation.RATE, subtype="PCM_16")
-
-    if timed:
-        lines = lyr.tidy(lyr.parse_lrc(text), duration)
-    else:
-        from karaoke_maker.alignment import align
-
-        say("Timing the lyrics" + ("" if args.fast else " (the slowest step; --fast skips its fine-tuning)"))
-        # Backing vocals are included, so that (echoed words) in the lyrics have something to match.
-        vocals = out / "stems" / "all_vocals.wav"
-        sf.write(vocals, stems["lead_vocals"] + stems["backing_vocals"], separation.RATE, subtype="FLOAT")
-        lines = align(vocals, lyr.clean(text), duration, args.language, args.whisper_model, not args.fast)
-        lrc = out / "lyrics.lrc"
-        if lrc.exists() and lrc.read_text(encoding="utf-8") != lyr.to_lrc(lines):
-            n = 1
-            while (backup := out / f"lyrics.{n}.lrc").exists():
-                n += 1
-            lrc.replace(backup)  # it may hold hand-made corrections
-            say(f"Kept the earlier timing as {backup.name}")
-        lrc.write_text(lyr.to_lrc(lines), encoding="utf-8")
+    lines = pipeline.time_lyrics(stems, out, text, say, args.language, args.whisper_model, args.fast)
     if not lines:
         raise ValueError(f"{args.lyrics} has no lyrics in it")
 
     say("Drawing the video")
-    scene = Scene(lines, SIZES[args.size], title, artist, args.background, args.font)
-    seconds = min(args.duration or duration, duration - args.start)
-    partial = args.start > 0 or seconds < duration - 0.01
-    video = out / ("preview.mp4" if partial else "karaoke.mp4")
-    render(scene, sound, video, args.start, seconds, on_progress=_progress)
+    video = pipeline.make_video(
+        stems,
+        lines,
+        out,
+        title=title,
+        artist=artist,
+        background=args.background,
+        font=args.font,
+        size=args.size,
+        backing=args.backing,
+        lead=args.lead,
+        guide=args.gap_guide,
+        start=args.start,
+        seconds=args.duration,
+        on_progress=_progress,
+    )
     if sys.stderr.isatty():
         print("\r", end="", file=sys.stderr)
     say(f"Done: {video}")
@@ -115,6 +103,10 @@ def run(args: argparse.Namespace) -> Path:
 
 
 def main() -> None:
+    if "--web" in sys.argv[1:]:
+        from karaoke_maker import server
+
+        return server.main([a for a in sys.argv[1:] if a != "--web"])
     try:
         run(parser().parse_args())
     except (ValueError, RuntimeError) as error:
